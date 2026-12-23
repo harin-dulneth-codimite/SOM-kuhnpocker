@@ -1,0 +1,18 @@
+[project]
+name = "som-kuhn"
+version = "0.1.0"
+description = "SOM structured opponent modelling adapted to Kuhn Poker"
+requires-python = ">=3.10"
+dependencies = ["networkx>=3.0"]
+
+[project.optional-dependencies]
+llm = ["openai>=1.0"]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools]
+packages = ["som_kuhn"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
