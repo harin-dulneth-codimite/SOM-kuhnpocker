@@ -39,10 +39,17 @@ def main() -> None:
     p.add_argument("--granularity", default="episode", choices=["hand", "episode"])
     p.add_argument("--context-mode", default="predictions", choices=["predictions", "graph", "both"])
     p.add_argument("--temperature", type=float, default=0.7)
+    p.add_argument("--max-tokens", type=int, default=800, help="completion token cap per LLM call")
     p.add_argument("--out", default=None, help="write the full JSON log here")
     args = p.parse_args()
 
-    llm = OpenAICompatibleClient(args.model, base_url=args.base_url, api_key=args.api_key, temperature=args.temperature)
+    llm = OpenAICompatibleClient(
+        args.model,
+        base_url=args.base_url,
+        api_key=args.api_key,
+        temperature=args.temperature,
+        max_tokens=args.max_tokens,
+    )
     embedder = (
         OpenAICompatibleEmbedder(args.embed_model, base_url=args.base_url, api_key=args.api_key)
         if args.embed_model
@@ -65,6 +72,12 @@ def main() -> None:
     print(f"opponent-action prediction error: {agent.prediction_error()}")
     print(f"LLM calls: {llm.usage.calls}  tokens: {llm.usage.total_tokens}")
     print(f"parse failures: {dict(agent.parse_failures)}")
+    if llm.usage.truncated:
+        print(
+            f"WARNING: {llm.usage.truncated}/{llm.usage.calls} responses hit --max-tokens "
+            f"({args.max_tokens}). The model is probably still in thinking mode; "
+            "use a non-thinking model (e.g. an Instruct-2507 build)."
+        )
     print(agent.graph.to_prompt_text())
 
     if args.out:

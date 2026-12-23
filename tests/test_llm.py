@@ -129,6 +129,26 @@ def test_openai_client_thinking_mode_sends_no_override():
     assert "extra_body" not in completions.kwargs[0]
 
 
+def test_openai_client_counts_truncated_responses():
+    """A thinking model that hits max_tokens returns empty content with
+    finish_reason "length" (the Ollama smoke-run failure); count it."""
+    responses = iter([
+        SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=None), finish_reason="length")],
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=800),
+        ),
+        SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"), finish_reason="stop")],
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=2),
+        ),
+    ])
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: next(responses))))
+    client = OpenAICompatibleClient("qwen3:4b", client=fake, retry_delay=0.0)
+    assert client.complete([]) == ""
+    assert client.complete([]) == "ok"
+    assert (client.usage.calls, client.usage.truncated) == (2, 1)
+
+
 def test_openai_client_retries_then_raises():
     client, _ = _client(failures=1, max_retries=2)
     assert client.complete([]) == "<action>BET</action>"

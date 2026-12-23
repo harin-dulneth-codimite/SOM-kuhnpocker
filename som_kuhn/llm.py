@@ -37,6 +37,7 @@ class LLMUsage:
     failures: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    truncated: int = 0  # responses cut off at max_tokens (finish_reason == "length")
 
     @property
     def total_tokens(self) -> int:
@@ -97,7 +98,12 @@ class OpenAICompatibleClient:
                 if usage is not None:
                     self.usage.prompt_tokens += getattr(usage, "prompt_tokens", 0) or 0
                     self.usage.completion_tokens += getattr(usage, "completion_tokens", 0) or 0
-                return resp.choices[0].message.content or ""
+                choice = resp.choices[0]
+                if getattr(choice, "finish_reason", None) == "length":
+                    # Usually a thinking model reasoning until max_tokens (e.g.
+                    # Ollama ignores chat_template_kwargs), leaving no answer.
+                    self.usage.truncated += 1
+                return choice.message.content or ""
             except Exception as exc:  # network / server errors
                 last_error = exc
                 self.usage.failures += 1
