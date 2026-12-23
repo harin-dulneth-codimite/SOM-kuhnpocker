@@ -75,8 +75,9 @@ def main() -> None:
     if llm.usage.truncated:
         print(
             f"WARNING: {llm.usage.truncated}/{llm.usage.calls} responses hit --max-tokens "
-            f"({args.max_tokens}). The model is probably still in thinking mode; "
-            "use a non-thinking model (e.g. an Instruct-2507 build)."
+            f"({args.max_tokens}). If responses contain <think>, the model is in thinking mode "
+            "(use an Instruct-2507 build); otherwise its reasoning is just long "
+            "(raise --max-tokens; truncated decisions are recovered by a forced-answer follow-up)."
         )
     print(agent.graph.to_prompt_text())
 

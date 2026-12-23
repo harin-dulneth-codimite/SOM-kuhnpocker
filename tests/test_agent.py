@@ -10,6 +10,7 @@ from som_kuhn.kuhn import BET, JACK, KING, PASS, QUEEN, KuhnState
 from som_kuhn.observations import ACTION_NODE
 from som_kuhn.opponents import AGGRESSIVE, CONSERVATIVE, ParametricOpponent
 from som_kuhn.runner import play_hand, play_meta_episode
+from som_kuhn.prompts import FORCE_ACTION_PROMPT
 
 STRENGTH = "estimated_opponent_card_strength"
 
@@ -202,11 +203,42 @@ def test_decision_retry_then_fallback_to_pass():
     assert agent.act(AgentView(1, KING, "b")) == BET
     assert agent.parse_failures["decision"] == 1 and agent.decision_log[-1]["fallback"] is False
 
+    assert agent.decision_log[-1]["forced"] is True
+
     agent, _ = make_agent(FakeLLM(decision="no tags at all"), decision_attempts=3)
     assert agent.act(AgentView(1, KING, "b")) == PASS
     assert agent.parse_failures["decision"] == 3
     log = agent.decision_log[-1]
     assert log["fallback"] is True and len(log["responses"]) == 3 and log["action"] == "PASS"
+
+
+def test_truncated_decision_is_forced_with_reasoning_kept():
+    """The Ollama smoke-run failure: long step-by-step reasoning cut off at
+    max_tokens with no <action> tag. The retry keeps that reasoning and asks
+    only for the final action, leaving the MAGE prompt itself untouched."""
+    truncated = "Let's reason step-by-step... the opponent probably holds"
+    responses = iter([truncated, "<action>BET</action>"])
+    llm = FakeLLM(decision=lambda m: next(responses))
+    agent, _ = make_agent(llm)
+    assert agent.act(AgentView(1, KING, "b")) == BET
+
+    first, second = [m for key, m in llm.calls if key == "decision"]
+    assert len(first) == 1 and first[0]["role"] == "user"
+    assert second[0] == first[0]  # original MAGE prompt unchanged
+    assert second[1] == {"role": "assistant", "content": truncated}
+    assert second[2] == {"role": "user", "content": FORCE_ACTION_PROMPT}
+    log = agent.decision_log[-1]
+    assert (log["forced"], log["fallback"], log["responses"]) == (True, False, [truncated, "<action>BET</action>"])
+
+
+def test_empty_decision_response_is_resampled_not_forced():
+    responses = iter(["", "<action>BET</action>"])
+    llm = FakeLLM(decision=lambda m: next(responses))
+    agent, _ = make_agent(llm)
+    assert agent.act(AgentView(1, KING, "b")) == BET
+    second = [m for key, m in llm.calls if key == "decision"][1]
+    assert len(second) == 1  # nothing to continue from, so plain resample
+    assert agent.decision_log[-1]["forced"] is False
 
 
 def test_unparseable_inference_gives_unknown_counted_as_wrong():

@@ -52,6 +52,7 @@ from .prompts import (
     TASK_MATCH,
     TASK_REFLECT,
     action_decision_context,
+    FORCE_ACTION_PROMPT,
     build_decision_prompt,
     description_inquiry,
     extraction_inquiry,
@@ -316,9 +317,11 @@ class SOMKuhnAgent(BaseKuhnAgent):
 
     # ---------------------------------------------------------------- decision
     def _decide(self, view: AgentView, prompt: str, labels: Dict[int, str]) -> int:
-        messages = [{"role": "user", "content": prompt}]
+        prompt_msg = {"role": "user", "content": prompt}
+        messages = [prompt_msg]
         responses: List[str] = []
         action: Optional[int] = None
+        forced = False
         for _ in range(self.config.decision_attempts):
             text = self.decision_llm.complete(messages)
             responses.append(text)
@@ -327,6 +330,14 @@ class SOMKuhnAgent(BaseKuhnAgent):
                 break
             self.parse_failures["decision"] += 1
             action = None
+            # Retry by asking for the final answer, keeping the (usually
+            # truncated) reasoning in context instead of resampling it.
+            forced = bool(text.strip())
+            messages = (
+                [prompt_msg, {"role": "assistant", "content": text}, {"role": "user", "content": FORCE_ACTION_PROMPT}]
+                if forced
+                else [prompt_msg]
+            )
         fallback = action is None
         if fallback:
             action = PASS  # always legal; logged as a fallback
@@ -341,6 +352,7 @@ class SOMKuhnAgent(BaseKuhnAgent):
                 "responses": responses,
                 "action": ACTION_NAMES[action],
                 "fallback": fallback,
+                "forced": forced and not fallback,
             }
         )
         return action

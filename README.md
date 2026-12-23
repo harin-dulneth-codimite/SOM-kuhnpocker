@@ -83,7 +83,7 @@ The SOM loop stays the same: correct predictions add their inference steps to th
 - **Inference scope.** Only ancestors of `action` are inferred.
 - **No persistence across runs.** SOM pickled its graph after every action and reloaded it by default, so its memory carried over between games. Here every meta-episode starts fresh; `to_dict()` gives you snapshots.
 - **Synchronous LLM calls.** Parallelism across meta-episodes can come later from a thread pool.
-- **Failure handling.** A response that cannot be parsed after retries falls back to PASS and is counted in `parse_failures`. Node inference that cannot be parsed returns `UNKNOWN`, which counts as a wrong prediction.
+- **Failure handling.** If a decision response has no usable `<action>` tag (usually step-by-step reasoning cut off at `max_tokens`), the retry keeps that reasoning in the conversation and asks only for the final action (`FORCE_ACTION_PROMPT`). The MAGE prompt itself is unchanged, and such decisions are logged with `forced: true`. A response that still cannot be parsed after the retries falls back to PASS and is counted in `parse_failures`. Node inference that cannot be parsed returns `UNKNOWN`, which counts as a wrong prediction.
 
 ## Relation to MAGE
 

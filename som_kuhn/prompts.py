@@ -56,6 +56,16 @@ Now it's your turn to make a move.
 """
 
 
+# Follow-up turn sent after a decision response without a usable action tag
+# (typically step-by-step reasoning cut off at max_tokens by a small model).
+# The model's partial reasoning stays in the conversation, so the MAGE prompt
+# itself is unchanged and the reasoning is not thrown away.
+FORCE_ACTION_PROMPT = (
+    "Stop reasoning now. Based on your reasoning above, reply with ONLY your final action: "
+    "<action>PASS</action> or <action>BET</action>"
+)
+
+
 def build_decision_prompt(agent_player: int, observation: str, memory_block: str = "") -> str:
     memory = f"\n{memory_block.strip()}\n" if memory_block.strip() else ""
     return DECISION_PROMPT.format(
@@ -177,6 +187,7 @@ Earlier hands (most recent last):
 Analyze these actions to see if they reveal any new strategies or beliefs of the opponent.
 Focus on how the observation variables influence its action (e.g. which cards it bets, calls or folds with, and how it reacts to the betting).
 Hypothesize causal links in natural language, using general node names like 'opponent_bet_rate_by_card' -> 'estimated_opponent_card_strength' -> 'action'.
+Be concise: at most 200 words, no restating of the rules or the hand summary.
 """
 
 
