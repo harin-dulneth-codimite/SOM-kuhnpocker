@@ -91,7 +91,7 @@ class SOMConfig:
     json_retries: int = 2
     decision_attempts: int = 2
     example_reasoning_chars: int = 300
-    matcher: str = "single"  # "single" (one labelled-groups prompt) or "two_step" (kind, then match)
+    matcher: str = "two_step"  # "two_step" (kind, then match; chosen by eval 2026-12-30) or "single"
     initial_edges: Tuple[Tuple[str, str], ...] = (
         ("betting_history", ACTION_NODE),
         ("opponent_bet_rate_by_card", ACTION_NODE),

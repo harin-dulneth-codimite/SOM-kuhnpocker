@@ -40,7 +40,7 @@ def main() -> None:
     p.add_argument("--context-mode", default="predictions", choices=["predictions", "graph", "both"])
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--max-tokens", type=int, default=800, help="completion token cap per LLM call")
-    p.add_argument("--matcher", default="single", choices=["single", "two_step"],
+    p.add_argument("--matcher", default="two_step", choices=["single", "two_step"],
                    help="node matching: one labelled prompt, or classify kind then match within it")
     p.add_argument("--match-temperature", type=float, default=0.0,
                    help="temperature for the node-matching judgement (default 0: same answer every time)")

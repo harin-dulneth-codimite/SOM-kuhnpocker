@@ -16,8 +16,8 @@ show_run = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(show_run)
 
 
-def make_log(llm, hands=3):
-    agent = SOMKuhnAgent(llm, SOMConfig(), embedder=CountingEmbedder())
+def make_log(llm, hands=3, **cfg):
+    agent = SOMKuhnAgent(llm, SOMConfig(**cfg), embedder=CountingEmbedder())
     records = play_meta_episode(agent, [CONSERVATIVE, AGGRESSIVE], hands, seed=3)
     log = {
         "args": {"model": "fake", "opponents": "conservative,aggressive", "hands": hands, "seed": 3},
@@ -56,7 +56,7 @@ def test_render_flags_latent_node_absorbed_into_observation():
     """The smoke-run failure: the matcher maps the proposed latent node onto an
     observation variable, so no node is created and the signal is n/a."""
     llm = FakeLLM(match=json.dumps({"match": "opponent_card_at_showdown"}))
-    log, _, _ = make_log(llm)
+    log, _, _ = make_log(llm, matcher="single")  # two-step cannot produce this failure
     text = show_run.render(log)
     assert ("latent node 'estimated_opponent_card_strength' was matched into "
             "observation 'opponent_card_at_showdown'") in text

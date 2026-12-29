@@ -261,9 +261,9 @@ def test_malformed_chain_output_is_counted_not_fatal():
 
 
 def test_match_output_outside_candidates_is_ignored():
-    agent, _ = make_agent(FakeLLM(match='{"match": "invented_node"}'))
+    agent, _ = make_agent(FakeLLM(match='{"match": "invented_node"}'), matcher="single")
     assert agent._match_node("x", {"betting_history": "d"}) is None
-    agent, _ = make_agent(FakeLLM(match='{"match": "Betting History"}'))
+    agent, _ = make_agent(FakeLLM(match='{"match": "Betting History"}'), matcher="single")
     assert agent._match_node("x", {"betting_history": "d"}) == "betting_history"
 
 
@@ -331,7 +331,8 @@ def test_matching_uses_its_own_client_with_grouped_candidates():
     client); the prompt separates observations from hidden factors."""
     main = FakeLLM()
     matcher = FakeLLM(match='{"match": null}')
-    agent = SOMKuhnAgent(main, SOMConfig(update_granularity="hand"), embedder=CountingEmbedder(), match_llm=matcher)
+    agent = SOMKuhnAgent(main, SOMConfig(update_granularity="hand", matcher="single"),
+                         embedder=CountingEmbedder(), match_llm=matcher)
     agent.start_episode(0)
     run_hand(agent, AGGRESSIVE, (QUEEN, KING))  # default chain proposes estimated_opponent_card_strength
     assert main.count("match") == 0 and matcher.count("match") == 1
@@ -342,11 +343,11 @@ def test_matching_uses_its_own_client_with_grouped_candidates():
     assert agent.graph.intermediate_nodes == ["estimated_opponent_card_strength"]
 
 
-def test_match_llm_defaults_to_main_llm():
-    agent, llm = make_agent(FakeLLM(match='{"match": "betting_history"}'))
-    assert agent.match_llm is llm
+def test_match_llm_defaults_to_main_llm_and_matcher_to_two_step():
+    agent, llm = make_agent(FakeLLM(kind='{"kind": "measured"}', match='{"match": "betting_history"}'))
+    assert agent.match_llm is llm and agent.config.matcher == "two_step"
     assert agent._match_node("x", {"betting_history": "d"}) == "betting_history"
-    assert llm.count("match") == 1
+    assert (llm.count("kind"), llm.count("match")) == (1, 1)
 
 
 def test_two_step_matcher_classifies_then_matches_within_kind():
