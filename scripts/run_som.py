@@ -40,6 +40,8 @@ def main() -> None:
     p.add_argument("--context-mode", default="predictions", choices=["predictions", "graph", "both"])
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--max-tokens", type=int, default=800, help="completion token cap per LLM call")
+    p.add_argument("--matcher", default="single", choices=["single", "two_step"],
+                   help="node matching: one labelled prompt, or classify kind then match within it")
     p.add_argument("--match-temperature", type=float, default=0.0,
                    help="temperature for the node-matching judgement (default 0: same answer every time)")
     p.add_argument("--out", default=None, help="write the full JSON log here")
@@ -71,6 +73,7 @@ def main() -> None:
         use_retrieval=not args.no_retrieval,
         update_granularity=args.granularity,
         context_mode=args.context_mode,
+        matcher=args.matcher,
     )
     agent = SOMKuhnAgent(llm, config, embedder=embedder, match_llm=match_llm)
     opponents = [get_opponent(name.strip()) for name in args.opponents.split(",")]

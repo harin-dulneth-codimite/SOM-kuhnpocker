@@ -10,13 +10,14 @@ import pytest
 from som_kuhn.interface import AgentView, BaseKuhnAgent, HandResult
 from som_kuhn.kuhn import BET, PASS
 from som_kuhn.llm import HashingEmbedder
-from som_kuhn.prompts import TASK_DESCRIBE, TASK_EXTRACT, TASK_INFER, TASK_MATCH, TASK_REFLECT
+from som_kuhn.prompts import TASK_DESCRIBE, TASK_EXTRACT, TASK_INFER, TASK_KIND, TASK_MATCH, TASK_REFLECT
 
 TASK_KEYS = {
     TASK_INFER: "infer",
     TASK_REFLECT: "reflect",
     TASK_EXTRACT: "extract",
     TASK_MATCH: "match",
+    TASK_KIND: "kind",
     TASK_DESCRIBE: "describe",
 }
 _NODE_RE = re.compile(r"infer the value of the node '([^']+)'")
@@ -63,6 +64,7 @@ class FakeLLM:
                 {"chains": [["opponent_bet_rate_by_card", "estimated_opponent_card_strength", "action"]]}
             ),
             "match": json.dumps({"match": None}),
+            "kind": json.dumps({"kind": "hidden"}),
             "describe": json.dumps({"description": "fake description"}),
             "decision": "Step by step... <action>PASS</action>",
         }

@@ -252,6 +252,58 @@ Output ONLY the JSON object: {{"match": "exact_existing_node_name"}} or {{"match
 """
 
 
+# Two-step matching (2026-12-30). The 4B model's errors with the single prompt
+# suggested it mixes two judgements; these prompts ask them one at a time:
+# step 1 decides the KIND of the new node, step 2 matches only within that kind.
+TASK_KIND = "Classify node kind"
+KIND_MEASURED, KIND_HIDDEN = "measured", "hidden"
+
+
+def kind_inquiry(new_node: str, observations: Mapping[str, str]) -> str:
+    """Step 1: is ``new_node`` a measured quantity or a hidden property?"""
+    return f"""
+Your task is to decide what kind of thing the node '{new_node}' is, in a model of a Kuhn Poker opponent.
+
+- "measured": a quantity read or counted directly from the game record, such as the betting so far, cards revealed at showdown, the agent's own card or chip results, or how often the opponent did something. The quantities this system measures are: {_dumps(dict(observations))}
+- "hidden": an unobserved property of the opponent that can only be inferred, such as a tendency, a trait, a strategy, or an estimate of something it does not reveal.
+
+Something estimated or inferred FROM measured data is "hidden", even if its name mentions cards or rates.
+Examples: 'number_of_hands_played' -> measured; 'opponent_confidence' -> hidden; 'guessed_opponent_card' -> hidden.
+
+Output ONLY the JSON object: {{"kind": "measured"}} or {{"kind": "hidden"}}. Use double quotes, no extra text.
+"""
+
+
+def observation_match_inquiry(new_node: str, observations: Mapping[str, str]) -> str:
+    """Step 2 for a measured node: strict, same measurement only."""
+    return f"""
+Your task is to decide whether the measured quantity '{new_node}' is exactly the same measurement as one of these observation variables:
+{_dumps(dict(observations))}
+
+- It must measure the same thing, possibly worded differently. Example: 'opponent_fold_frequency' is the same as 'opponent_fold_rate'.
+- A related but different measurement is not the same. Example: 'number_of_showdowns' is not 'opponent_card_at_showdown'.
+- If none is the same measurement, output null.
+
+Output ONLY the JSON object: {{"match": "exact_variable_name"}} or {{"match": null}}. Use double quotes, no extra text.
+"""
+
+
+def hidden_match_inquiry(new_node: str, hidden: Mapping[str, str]) -> str:
+    """Step 2 for a hidden node: same property in any wording."""
+    return f"""
+Your task is to decide whether the hidden property '{new_node}' of the opponent is the same concept as one of these existing hidden factors:
+{_dumps(dict(hidden))}
+
+- Different words for the same property ARE the same concept. Use the descriptions, not just the names.
+  Example: 'bluff_tendency' is the same as 'bluffing_frequency'.
+- A different behaviour, trait or estimate is NOT the same concept, even if related.
+  Example: 'fear_of_losing_chips' is not 'bluffing_frequency'.
+- If none is the same concept, output null.
+
+Output ONLY the JSON object: {{"match": "exact_factor_name"}} or {{"match": null}}. Use double quotes, no extra text.
+"""
+
+
 def description_inquiry(new_node: str, chain: Sequence[str]) -> str:
     return (
         f"For new node '{new_node}' in causal chain {list(chain)} explaining the opponent's action, "

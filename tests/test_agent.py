@@ -347,3 +347,32 @@ def test_match_llm_defaults_to_main_llm():
     assert agent.match_llm is llm
     assert agent._match_node("x", {"betting_history": "d"}) == "betting_history"
     assert llm.count("match") == 1
+
+
+def test_two_step_matcher_classifies_then_matches_within_kind():
+    """Fresh graph: the proposed node is classified hidden and there are no
+    hidden factors yet, so it becomes a node without a match call. Next update:
+    the paraphrase is matched against the hidden factor only."""
+    responses = iter([
+        {"chains": [["opponent_bet_rate_by_card", "estimated_opponent_card_strength", "action"]]},
+        {"chains": [["opponent_bet_rate_by_card", "opponent_card_strength", "action"]]},
+    ])
+    matcher = FakeLLM(kind='{"kind": "hidden"}', match='{"match": "estimated_opponent_card_strength"}')
+    main = FakeLLM(extract=lambda m: json.dumps(next(responses)))
+    agent = SOMKuhnAgent(main, SOMConfig(update_granularity="hand", matcher="two_step"),
+                         embedder=CountingEmbedder(), match_llm=matcher)
+    agent.start_episode(0)
+    run_hand(agent, AGGRESSIVE, (QUEEN, KING))
+    assert (matcher.count("kind"), matcher.count("match")) == (1, 0)
+    assert agent.graph.intermediate_nodes == ["estimated_opponent_card_strength"]
+
+    run_hand(agent, AGGRESSIVE, (QUEEN, KING), h=1)
+    assert (matcher.count("kind"), matcher.count("match")) == (2, 1)
+    match_prompt = matcher.prompts("match")[0]
+    assert "estimated_opponent_card_strength" in match_prompt and "opponent_card_at_showdown" not in match_prompt
+    assert agent.graph.node_counts["estimated_opponent_card_strength"] == 2  # confirmed, not duplicated
+
+
+def test_matcher_option_is_validated():
+    with pytest.raises(ValueError):
+        SOMConfig(matcher="three_step")

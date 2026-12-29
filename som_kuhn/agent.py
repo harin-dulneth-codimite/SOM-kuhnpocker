@@ -46,9 +46,12 @@ from .observations import (
     build_observation,
 )
 from .prompts import (
+    KIND_HIDDEN,
+    KIND_MEASURED,
     TASK_DESCRIBE,
     TASK_EXTRACT,
     TASK_INFER,
+    TASK_KIND,
     TASK_MATCH,
     TASK_REFLECT,
     action_decision_context,
@@ -57,8 +60,11 @@ from .prompts import (
     description_inquiry,
     extraction_inquiry,
     format_som_memory,
+    hidden_match_inquiry,
+    kind_inquiry,
     match_inquiry,
     node_inference_inquiry,
+    observation_match_inquiry,
     parse_action,
     reflection_inquiry,
     som_messages,
@@ -85,6 +91,7 @@ class SOMConfig:
     json_retries: int = 2
     decision_attempts: int = 2
     example_reasoning_chars: int = 300
+    matcher: str = "single"  # "single" (one labelled-groups prompt) or "two_step" (kind, then match)
     initial_edges: Tuple[Tuple[str, str], ...] = (
         ("betting_history", ACTION_NODE),
         ("opponent_bet_rate_by_card", ACTION_NODE),
@@ -95,6 +102,8 @@ class SOMConfig:
             raise ValueError("update_granularity must be 'hand' or 'episode'")
         if self.context_mode not in ("predictions", "graph", "both"):
             raise ValueError("context_mode must be 'predictions', 'graph' or 'both'")
+        if self.matcher not in ("single", "two_step"):
+            raise ValueError("matcher must be 'single' or 'two_step'")
         if self.M < 0 or self.max_chains < 0 or self.decision_attempts < 1:
             raise ValueError("M, max_chains must be >= 0 and decision_attempts >= 1")
 
@@ -169,6 +178,12 @@ def match_node(
     ``scripts/eval_matcher.py`` so the evaluation measures this exact code
     (``inquiry_fn`` lets it swap in the old prompt for comparison)."""
     inquiry = inquiry_fn(new_node, candidates, observation_vars)
+    return _ask_match(llm, inquiry, candidates, retries)
+
+
+def _ask_match(
+    llm: LLMClient, inquiry: str, candidates: Dict[str, str], retries: int
+) -> Tuple[Optional[str], bool]:
     parsed = complete_json(llm, som_messages(TASK_MATCH, inquiry), retries, ("match",))
     if parsed is None:
         return None, False
@@ -177,6 +192,51 @@ def match_node(
         return None, True
     match = normalize_node_name(match)
     return (match if match in candidates else None), True
+
+
+def classify_node_kind(
+    llm: LLMClient, new_node: str, observations: Dict[str, str], retries: int = 2
+) -> Optional[str]:
+    """Step 1 of two-step matching: KIND_MEASURED, KIND_HIDDEN or None (unparseable)."""
+    parsed = complete_json(llm, som_messages(TASK_KIND, kind_inquiry(new_node, observations)), retries, ("kind",))
+    if parsed is None:
+        return None
+    kind = str(parsed.get("kind", "")).strip().lower()
+    if kind.startswith(KIND_MEASURED) or kind.startswith("observ"):
+        return KIND_MEASURED
+    if kind.startswith(KIND_HIDDEN):
+        return KIND_HIDDEN
+    return None
+
+
+def match_node_two_step(
+    llm: LLMClient,
+    new_node: str,
+    candidates: Dict[str, str],
+    observation_vars: Sequence[str],
+    retries: int = 2,
+) -> Tuple[Optional[str], bool]:
+    """Two-step matching: classify the node's kind, then match only within it.
+
+    A measured node is compared strictly with observation variables; a hidden
+    node only with existing hidden factors (no LLM call when there are none),
+    so a hidden factor can never be merged into an observation in step 2.
+    Same return contract as :func:`match_node`. An unparseable kind counts as
+    a parse failure and gives no match (a new node: the safer error)."""
+    observations = {n: d for n, d in candidates.items() if n in observation_vars}
+    hidden = {n: d for n, d in candidates.items() if n not in observation_vars}
+    kind = classify_node_kind(llm, new_node, observations or candidates, retries)
+    if kind is None:
+        return None, False
+    group, inquiry_fn = (
+        (observations, observation_match_inquiry) if kind == KIND_MEASURED else (hidden, hidden_match_inquiry)
+    )
+    if not group:
+        return None, True
+    return _ask_match(llm, inquiry_fn(new_node, group), group, retries)
+
+
+MATCHERS = {"single": match_node, "two_step": match_node_two_step}
 
 
 class SOMKuhnAgent(BaseKuhnAgent):
@@ -483,7 +543,7 @@ class SOMKuhnAgent(BaseKuhnAgent):
         return chains[: self.config.max_chains]
 
     def _match_node(self, new_node: str, candidates: Dict[str, str]) -> Optional[str]:
-        match, parsed = match_node(
+        match, parsed = MATCHERS[self.config.matcher](
             self.match_llm, new_node, candidates, self.graph.observation_vars, self.config.json_retries
         )
         if not parsed:

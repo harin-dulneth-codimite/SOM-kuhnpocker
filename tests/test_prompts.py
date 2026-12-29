@@ -78,3 +78,17 @@ def test_match_prompt_labels_observations_and_hidden_factors():
     # a fresh graph has no hidden factors yet
     fresh = match_inquiry("x", {"opponent_card_at_showdown": "cards seen"}, ["opponent_card_at_showdown"])
     assert "2. Hidden factors: unobserved properties of the opponent that were inferred earlier. (none)" in fresh
+
+
+def test_two_step_prompts_show_only_their_group():
+    from som_kuhn.prompts import hidden_match_inquiry, kind_inquiry, observation_match_inquiry
+
+    obs = {"opponent_fold_rate": "fold rate"}
+    hidden = {"bluffing_tendency": "bets weak cards"}
+    kind = kind_inquiry("guess_x", obs)
+    assert "opponent_fold_rate" in kind and '{"kind": "measured"}' in kind and '{"kind": "hidden"}' in kind
+    assert "inferred FROM measured data is \"hidden\"" in kind
+    o = observation_match_inquiry("x", obs)
+    h = hidden_match_inquiry("x", hidden)
+    assert "opponent_fold_rate" in o and "bluffing_tendency" not in o
+    assert "bluffing_tendency" in h and "opponent_fold_rate" not in h
