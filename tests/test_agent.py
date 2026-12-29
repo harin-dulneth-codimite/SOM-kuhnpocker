@@ -324,3 +324,26 @@ def test_meta_episode_end_to_end_without_information_leakage():
 
     blob = json.dumps(agent.to_dict())
     assert '"prediction_error"' in blob
+
+
+def test_matching_uses_its_own_client_with_grouped_candidates():
+    """Matching goes to ``match_llm`` (run_som.py passes a temperature-0
+    client); the prompt separates observations from hidden factors."""
+    main = FakeLLM()
+    matcher = FakeLLM(match='{"match": null}')
+    agent = SOMKuhnAgent(main, SOMConfig(update_granularity="hand"), embedder=CountingEmbedder(), match_llm=matcher)
+    agent.start_episode(0)
+    run_hand(agent, AGGRESSIVE, (QUEEN, KING))  # default chain proposes estimated_opponent_card_strength
+    assert main.count("match") == 0 and matcher.count("match") == 1
+    prompt = matcher.prompts("match")[0]
+    obs_line = next(l for l in prompt.splitlines() if l.startswith("1. Observation variables"))
+    assert "opponent_card_at_showdown" in obs_line
+    assert "2. Hidden factors: unobserved properties of the opponent that were inferred earlier. (none)" in prompt
+    assert agent.graph.intermediate_nodes == ["estimated_opponent_card_strength"]
+
+
+def test_match_llm_defaults_to_main_llm():
+    agent, llm = make_agent(FakeLLM(match='{"match": "betting_history"}'))
+    assert agent.match_llm is llm
+    assert agent._match_node("x", {"betting_history": "d"}) == "betting_history"
+    assert llm.count("match") == 1

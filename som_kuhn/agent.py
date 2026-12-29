@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .belief_graph import BeliefGraph, normalize_node_name
 from .examples import Example, ExamplePool
@@ -153,6 +153,32 @@ def _response_label(action: str, facing: bool) -> str:
     return f"{action} ({meaning[(action, facing)]})"
 
 
+def match_node(
+    llm: LLMClient,
+    new_node: str,
+    candidates: Dict[str, str],
+    observation_vars: Sequence[str],
+    retries: int = 2,
+    inquiry_fn: Callable[[str, Dict[str, str], Sequence[str]], str] = match_inquiry,
+) -> Tuple[Optional[str], bool]:
+    """Ask the LLM whether ``new_node`` names one of ``candidates``.
+
+    Returns ``(match, parsed)``: ``match`` is a candidate name or ``None``, and
+    ``parsed`` is False when no valid JSON came back. A name outside the
+    candidates counts as no match. Shared by the agent and
+    ``scripts/eval_matcher.py`` so the evaluation measures this exact code
+    (``inquiry_fn`` lets it swap in the old prompt for comparison)."""
+    inquiry = inquiry_fn(new_node, candidates, observation_vars)
+    parsed = complete_json(llm, som_messages(TASK_MATCH, inquiry), retries, ("match",))
+    if parsed is None:
+        return None, False
+    match = parsed.get("match")
+    if not isinstance(match, str):
+        return None, True
+    match = normalize_node_name(match)
+    return (match if match in candidates else None), True
+
+
 class SOMKuhnAgent(BaseKuhnAgent):
     name = "som"
 
@@ -162,10 +188,15 @@ class SOMKuhnAgent(BaseKuhnAgent):
         config: Optional[SOMConfig] = None,
         embedder: Optional[Embedder] = None,
         decision_llm: Optional[LLMClient] = None,
+        match_llm: Optional[LLMClient] = None,
     ) -> None:
+        """``decision_llm`` and ``match_llm`` default to ``llm``. Pass a
+        temperature-0 client as ``match_llm`` so the same/different judgement
+        is deterministic (``run_som.py`` does this by default)."""
         self.config = config or SOMConfig()
         self.llm = llm
         self.decision_llm = decision_llm or llm
+        self.match_llm = match_llm or llm
         self.graph = BeliefGraph(
             OBSERVATION_VARS,
             NODE_DESCRIPTIONS,
@@ -452,17 +483,12 @@ class SOMKuhnAgent(BaseKuhnAgent):
         return chains[: self.config.max_chains]
 
     def _match_node(self, new_node: str, candidates: Dict[str, str]) -> Optional[str]:
-        parsed = complete_json(
-            self.llm, som_messages(TASK_MATCH, match_inquiry(new_node, candidates)), self.config.json_retries, ("match",)
+        match, parsed = match_node(
+            self.match_llm, new_node, candidates, self.graph.observation_vars, self.config.json_retries
         )
-        if parsed is None:
+        if not parsed:
             self.parse_failures["node_match"] += 1
-            return None
-        match = parsed.get("match")
-        if not isinstance(match, str):
-            return None
-        match = normalize_node_name(match)
-        return match if match in candidates else None
+        return match
 
     def _describe_node(self, new_node: str, chain: List[str]) -> str:
         parsed = complete_json(

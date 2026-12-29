@@ -40,6 +40,8 @@ def main() -> None:
     p.add_argument("--context-mode", default="predictions", choices=["predictions", "graph", "both"])
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--max-tokens", type=int, default=800, help="completion token cap per LLM call")
+    p.add_argument("--match-temperature", type=float, default=0.0,
+                   help="temperature for the node-matching judgement (default 0: same answer every time)")
     p.add_argument("--out", default=None, help="write the full JSON log here")
     args = p.parse_args()
 
@@ -49,6 +51,13 @@ def main() -> None:
         api_key=args.api_key,
         temperature=args.temperature,
         max_tokens=args.max_tokens,
+    )
+    match_llm = OpenAICompatibleClient(
+        args.model,
+        base_url=args.base_url,
+        api_key=args.api_key,
+        temperature=args.match_temperature,
+        max_tokens=200,  # the answer is a one-line JSON object
     )
     embedder = (
         OpenAICompatibleEmbedder(args.embed_model, base_url=args.base_url, api_key=args.api_key)
@@ -63,14 +72,15 @@ def main() -> None:
         update_granularity=args.granularity,
         context_mode=args.context_mode,
     )
-    agent = SOMKuhnAgent(llm, config, embedder=embedder)
+    agent = SOMKuhnAgent(llm, config, embedder=embedder, match_llm=match_llm)
     opponents = [get_opponent(name.strip()) for name in args.opponents.split(",")]
     records = play_meta_episode(agent, opponents, args.hands, args.seed, args.position)
 
     total = sum(r.agent_payoff for r in records)
     print(f"hands: {len(records)}  agent net chips: {total:+d}")
     print(f"opponent-action prediction error: {agent.prediction_error()}")
-    print(f"LLM calls: {llm.usage.calls}  tokens: {llm.usage.total_tokens}")
+    usage = llm.usage + match_llm.usage
+    print(f"LLM calls: {usage.calls} ({match_llm.usage.calls} matching)  tokens: {usage.total_tokens}")
     print(f"parse failures: {dict(agent.parse_failures)}")
     if llm.usage.truncated:
         print(
@@ -87,7 +97,8 @@ def main() -> None:
             "args": vars(args),
             "hands": [r.to_dict() for r in records],
             "agent": agent.to_dict(),
-            "usage": vars(llm.usage),
+            "usage": vars(usage),
+            "usage_matching": vars(match_llm.usage),
         }
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(log, f, indent=2)

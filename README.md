@@ -17,6 +17,8 @@ This package adapts the SOM structured opponent model (`CROMAgent` in `../SOM`) 
 | `som_kuhn/runner.py` | Hand, episode and meta-episode loop, where one opponent per episode is the hook for the S0-S3 schedules |
 | `som_kuhn/llm.py` | OpenAI-compatible client (Qwen3 non-thinking mode, token usage), embedders, JSON extraction |
 | `scripts/run_som.py` | CLI for one meta-episode against a local model |
+| `scripts/eval_matcher.py` | Scores the node matcher (old vs new prompt) on labelled cases: reworded observations, same hidden factors, new hidden factors; counts hidden factors absorbed into observations |
+| `scripts/show_run.py` | Prints a run log hand by hand: moves, predictions (OK/WRONG), forced/fallback decisions, what each reflection added to the graph, and latent nodes absorbed into observations |
 
 ## Setup and tests
 
@@ -80,6 +82,7 @@ The SOM loop stays the same: correct predictions add their inference steps to th
 
 - **Prompt layout.** Each prompt is one system message followed by one user message. SOM stacked several system messages, which Qwen chat templates do not handle. The Kuhn rules are included in every SOM prompt.
 - **Matcher calls.** An exact name match skips the LLM matcher, which gives the same result with fewer calls.
+- **Matcher prompt and temperature (2026-12-29).** SOM's prompt listed all existing nodes in one list. The 4B model then merged the hidden factor `estimated_opponent_card_strength` into the observation `opponent_card_at_showdown`, so no latent node was created. The prompt now shows observation variables and hidden factors as two labelled groups, and matches an observation only for a rewording of the same measured quantity: something inferred from an observation is a hidden factor. Matching runs on its own client (`match_llm`), which `run_som.py` sets to temperature 0 (`--match-temperature`), so the same proposal always gets the same answer. `scripts/eval_matcher.py` scores the old and new prompts on 32 labelled cases through the agent's own `match_node`.
 - **Inference scope.** Only ancestors of `action` are inferred.
 - **No persistence across runs.** SOM pickled its graph after every action and reloaded it by default, so its memory carried over between games. Here every meta-episode starts fresh; `to_dict()` gives you snapshots.
 - **Synchronous LLM calls.** Parallelism across meta-episodes can come later from a thread pool.

@@ -63,3 +63,18 @@ def test_som_messages_single_system_then_user_with_task_line():
     assert [m["role"] for m in msgs] == ["system", "user"]
     assert msgs[0]["content"] == SOM_SYSTEM_PROMPT
     assert msgs[1]["content"] == f"Task: {TASK_INFER}\n\ndo it"
+
+
+def test_match_prompt_labels_observations_and_hidden_factors():
+    from som_kuhn.prompts import match_inquiry
+
+    candidates = {"opponent_card_at_showdown": "cards seen", "opponent_hand_strength": "likely card"}
+    text = match_inquiry("estimated_opponent_card_strength", candidates, ["opponent_card_at_showdown"])
+    obs_line = next(l for l in text.splitlines() if l.startswith("1. Observation variables"))
+    hidden_line = next(l for l in text.splitlines() if l.startswith("2. Hidden factors"))
+    assert "opponent_card_at_showdown" in obs_line and "opponent_hand_strength" not in obs_line
+    assert "opponent_hand_strength" in hidden_line and "opponent_card_at_showdown" not in hidden_line
+    assert "inferred FROM an observation is a hidden factor, NOT the observation" in text
+    # a fresh graph has no hidden factors yet
+    fresh = match_inquiry("x", {"opponent_card_at_showdown": "cards seen"}, ["opponent_card_at_showdown"])
+    assert "2. Hidden factors: unobserved properties of the opponent that were inferred earlier. (none)" in fresh

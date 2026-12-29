@@ -156,3 +156,11 @@ def test_openai_client_retries_then_raises():
     client, _ = _client(failures=5, max_retries=2)
     with pytest.raises(RuntimeError):
         client.complete([])
+
+
+def test_usage_of_several_clients_adds_up():
+    from som_kuhn.llm import LLMUsage
+
+    total = LLMUsage(1, 0, 10, 5, 1) + LLMUsage(2, 1, 20, 3, 0)
+    assert (total.calls, total.failures, total.prompt_tokens, total.completion_tokens, total.truncated) == (3, 1, 30, 8, 1)
+    assert total.total_tokens == 38

@@ -43,6 +43,16 @@ class LLMUsage:
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens
 
+    def __add__(self, other: "LLMUsage") -> "LLMUsage":
+        """Combine usage of several clients (e.g. the main and matcher clients)."""
+        return LLMUsage(
+            self.calls + other.calls,
+            self.failures + other.failures,
+            self.prompt_tokens + other.prompt_tokens,
+            self.completion_tokens + other.completion_tokens,
+            self.truncated + other.truncated,
+        )
+
 
 class OpenAICompatibleClient:
     """Chat-completions client for an OpenAI-compatible server.

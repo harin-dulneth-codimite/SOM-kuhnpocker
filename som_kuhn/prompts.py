@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence
 
 from .kuhn import ACTION_NAMES, BET, PASS
 
@@ -219,19 +219,36 @@ Output ONLY a JSON object like {{"chains": [["betting_history", "action"]]}}. No
 """
 
 
-def match_inquiry(new_node: str, candidates: Mapping[str, str]) -> str:
+def match_inquiry(
+    new_node: str, candidates: Mapping[str, str], observation_vars: Collection[str] = ()
+) -> str:
+    """Prompt for deciding whether ``new_node`` names an existing node.
+
+    Candidates are shown in two labelled groups, because the two kinds need
+    different rules: an observation variable is a measured quantity, and a node
+    *inferred from* it is a different (hidden) node. The original SOM prompt
+    listed everything together, and the 4B model merged the hidden factor
+    'estimated_opponent_card_strength' into the observation
+    'opponent_card_at_showdown' (smoke run, 2026-12-23)."""
+    observations = {n: d for n, d in candidates.items() if n in observation_vars}
+    hidden = {n: d for n, d in candidates.items() if n not in observation_vars}
     return f"""
-Your task is to determine if the new node '{new_node}' is semantically equivalent to any existing node in the list.
-- "Semantically equivalent" means the nodes represent the same concept in the game context, even if names differ slightly (e.g., 'card_strength' matches 'estimated_opponent_card_strength' if both mean the opponent's likely card).
-- Existing nodes with descriptions: {_dumps(dict(candidates))}.
-- If there's a match, output the exact name of the matching existing node.
-- If no match, output null.
+Your task is to decide whether the new node '{new_node}' names exactly the same concept as one of the existing nodes below.
 
-Examples:
-- New: 'bluff_tendency', Existing: ['bluff_frequency' (desc: 'How often the opponent bets with a Jack')], Output: {{"match": "bluff_frequency"}}
-- New: 'risk_aversion', Existing: ['estimated_opponent_card_strength' (desc: 'Opponent's likely card')], Output: {{"match": null}}
+Existing nodes are of two kinds:
+1. Observation variables: quantities measured directly from the game record. {_dumps(observations) if observations else "(none)"}
+2. Hidden factors: unobserved properties of the opponent that were inferred earlier. {_dumps(hidden) if hidden else "(none)"}
 
-Output ONLY the JSON object: {{"match": "node_name"}} or {{"match": null}}. Use double quotes, no extra text.
+Rules:
+- Match an observation variable ONLY if the new node is a rewording of that same measured quantity.
+  Example: 'opponent_fold_frequency' matches 'opponent_fold_rate'.
+- Something estimated or inferred FROM an observation is a hidden factor, NOT the observation itself.
+  Example: 'likely_opponent_hand' is inferred from revealed cards and bet rates, so it does NOT match 'opponent_card_at_showdown' or 'opponent_bet_rate_by_card'.
+- Match a hidden factor if both describe the same unobserved property, even with different wording.
+  Example: 'bluff_tendency' matches 'bluffing_frequency'; 'fear_of_losing_chips' does NOT match 'bluffing_frequency'.
+- If no existing node is the same concept, or you are unsure, output null.
+
+Output ONLY the JSON object: {{"match": "exact_existing_node_name"}} or {{"match": null}}. Use double quotes, no extra text.
 """
 
 
